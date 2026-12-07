@@ -3,7 +3,9 @@
 ## System
 End-to-End Lead-to-Opportunity Revenue System
 
-## Test Coverage
+## Recorded Test Coverage
+
+Historical case-study results, not current automated regression results. See [review notes](docs/review-notes.md) for main-branch corrections and remaining verification.
 
 | Test | Expected Behavior | Result |
 |---|---|---|
