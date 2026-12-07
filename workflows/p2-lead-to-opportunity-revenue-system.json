@@ -26,7 +26,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const body = $json.body ?? $json;\n\nconst errors = [];\n\nconst source = String(body.source ?? '').trim().toLowerCase();\nconst allowedSources = [\n  'demo_request',\n  'website',\n  'partner_referral',\n  'outbound'\n];\n\nconst intakeId = String(body.intake_id ?? '').trim();\nconst externalLeadId = String(body.external_lead_id ?? '').trim();\nconst firstName = String(body.first_name ?? '').trim();\nconst lastName = String(body.last_name ?? '').trim();\nconst email = String(body.email ?? '').trim().toLowerCase();\nconst companyName = String(body.company_name ?? '').trim();\nconst country = String(body.country ?? '').trim();\n\nconst employeeCount =\n  body.employee_count === null ||\n  body.employee_count === undefined ||\n  body.employee_count === ''\n    ? null\n    : Number(body.employee_count);\n\nif (!intakeId) errors.push('intake_id is required');\nif (!externalLeadId) errors.push('external_lead_id is required');\n\nif (!allowedSources.includes(source)) {\n  errors.push('source is invalid');\n}\n\nif (!lastName) errors.push('last_name is required');\nif (!email) errors.push('email is required');\nif (!companyName) errors.push('company_name is required');\n\nif (\n  employeeCount !== null &&\n  (!Number.isInteger(employeeCount) || employeeCount < 0)\n) {\n  errors.push('employee_count must be a non-negative integer');\n}\n\nreturn {\n  json: {\n    validation_status: errors.length === 0 ? 'valid' : 'invalid',\n    validation_errors: errors,\n\n    intake_id: intakeId,\n    external_lead_id: externalLeadId,\n    source,\n    first_name: firstName || null,\n    last_name: lastName,\n    email,\n    company_name: companyName,\n    country: country || null,\n    employee_count: employeeCount,\n\n    raw_payload: body,\n    received_at: new Date().toISOString()\n  }\n};"
+        "jsCode": "const raw = $json.body ?? $json;\nconst isObject = raw !== null && typeof raw === 'object' && !Array.isArray(raw);\nconst body = isObject ? raw : {};\nconst errors = isObject ? [] : ['payload must be a JSON object'];\n\nconst source = String(body.source ?? '').trim().toLowerCase();\nconst allowedSources = [\n  'demo_request',\n  'website',\n  'partner_referral',\n  'outbound'\n];\n\nconst intakeId = typeof body.intake_id === 'string' ? body.intake_id.trim() : '';\nconst externalLeadId = typeof body.external_lead_id === 'string' ? body.external_lead_id.trim() : '';\nconst firstName = String(body.first_name ?? '').trim();\nconst lastName = String(body.last_name ?? '').trim();\nconst email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';\nconst companyName = String(body.company_name ?? '').trim();\nconst country = String(body.country ?? '').trim();\n\nconst employeeCount =\n  body.employee_count === null ||\n  body.employee_count === undefined ||\n  body.employee_count === ''\n    ? null\n    : Number(body.employee_count);\n\nif (!intakeId) errors.push('intake_id is required');\nif (!externalLeadId) errors.push('external_lead_id is required');\nelse if (externalLeadId.length > 100 || /[\\x00-\\x1f\\x7f]/.test(externalLeadId)) errors.push('external_lead_id must be at most 100 characters and contain no control characters');\n\nif (!allowedSources.includes(source)) {\n  errors.push('source is invalid');\n}\n\nif (!lastName) errors.push('last_name is required');\nif (!email) errors.push('email is required');\nelse if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) errors.push('email format is invalid');\nif (!companyName) errors.push('company_name is required');\n\nif (\n  employeeCount !== null &&\n  (!['string','number'].includes(typeof body.employee_count) || !Number.isInteger(employeeCount) || employeeCount < 0 || employeeCount > 2147483647)\n) {\n  errors.push('employee_count must be a non-negative integer');\n}\n\nreturn {\n  json: {\n    validation_status: errors.length === 0 ? 'valid' : 'invalid',\n    validation_errors: errors,\n\n    intake_id: intakeId,\n    external_lead_id: externalLeadId,\n    source,\n    first_name: firstName || null,\n    last_name: lastName,\n    email,\n    company_name: companyName,\n    country: country || null,\n    employee_count: employeeCount,\n\n    raw_payload: isObject ? body : { invalid_payload: raw ?? null },\n    received_at: new Date().toISOString()\n  }\n};"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -247,7 +247,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "UPDATE public.lead_processing_attempts\nSET\n    processing_status = 'review_required',\n    qualification_state = 'Data Review',\n    failure_type = 'data_readiness',\n    failure_reason = $2\nWHERE id = $1\nRETURNING\n    id,\n    intake_id,\n    processing_status,\n    qualification_state,\n    failure_type,\n    failure_reason;",
+        "query": "UPDATE public.lead_processing_attempts\nSET\n    processing_status = 'review_required',\n    qualification_state = 'Data Review',\n    failure_type = 'data_readiness',\n    failure_reason = $2,\n    qualification_reason = $2,\n    completed_at = NOW()\nWHERE id = $1\nRETURNING\n    id,\n    intake_id,\n    processing_status,\n    qualification_state,\n    failure_type,\n    failure_reason;",
         "options": {
           "queryReplacement": "={{ [   $json.processing_attempt_id,   $json.data_readiness_reason ] }}"
         }
@@ -269,7 +269,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const lead = $json;\n\nconst country = String(lead.country ?? '').trim();\nconst source = String(lead.source ?? '').trim();\nconst employeeCount = lead.employee_count;\n\nconst supportedCountries = [\n  'United States',\n  'Canada',\n  'Germany',\n  'United Kingdom',\n  'France',\n  'Netherlands',\n  'Spain',\n  'Italy'\n];\n\nlet icpFit = 'Weak Fit';\nlet icpReason = 'Lead does not match the current ICP rules';\n\nif (\n  supportedCountries.includes(country) &&\n  employeeCount >= 50 &&\n  employeeCount <= 999\n) {\n  icpFit = 'Strong Fit';\n  icpReason = 'Supported geography and target company size';\n} else if (\n  supportedCountries.includes(country) &&\n  (\n    (employeeCount >= 20 && employeeCount <= 49) ||\n    employeeCount >= 1000\n  )\n) {\n  icpFit = 'Moderate Fit';\n  icpReason = 'Supported geography with non-core company size';\n}\n\nlet buyingIntent = 'Low Intent';\nlet intentReason = 'No strong buying signal detected';\n\nif (source === 'demo_request') {\n  buyingIntent = 'High Intent';\n  intentReason = 'Demo request indicates explicit buying interest';\n} else if (source === 'partner_referral') {\n  buyingIntent = 'Medium Intent';\n  intentReason = 'Partner referral indicates meaningful interest';\n} else if (source === 'website') {\n  buyingIntent = 'Medium Intent';\n  intentReason = 'Website lead shows inbound interest';\n} else if (source === 'outbound') {\n  buyingIntent = 'Low Intent';\n  intentReason = 'Outbound source has no explicit inbound buying signal';\n}\n\nreturn {\n  json: {\n    ...lead,\n    icp_fit: icpFit,\n    icp_reason: icpReason,\n    buying_intent: buyingIntent,\n    buying_intent_reason: intentReason\n  }\n};"
+        "jsCode": "const lead = $json;\n\nconst country = String(lead.country ?? '').trim();\nconst source = String(lead.source ?? '').trim();\nconst employeeCount = lead.employee_count;\n\nconst supportedCountries = [\n  'United States',\n  'Canada',\n  'Germany',\n  'United Kingdom',\n  'France',\n  'Netherlands',\n  'Spain',\n  'Italy'\n];\n\nlet icpFit = 'Weak Fit';\nlet icpReason = 'Lead does not match the current ICP rules';\n\nif (!supportedCountries.includes(country)) {\n  icpFit = 'Disqualified';\n  icpReason = 'Unsupported geography';\n} else if (\n  supportedCountries.includes(country) &&\n  employeeCount >= 50 &&\n  employeeCount <= 999\n) {\n  icpFit = 'Strong Fit';\n  icpReason = 'Supported geography and target company size';\n} else if (\n  supportedCountries.includes(country) &&\n  (\n    (employeeCount >= 20 && employeeCount <= 49) ||\n    employeeCount >= 1000\n  )\n) {\n  icpFit = 'Moderate Fit';\n  icpReason = 'Supported geography with non-core company size';\n}\n\nlet buyingIntent = 'Low Intent';\nlet intentReason = 'No strong buying signal detected';\n\nif (source === 'demo_request') {\n  buyingIntent = 'High Intent';\n  intentReason = 'Demo request indicates explicit buying interest';\n} else if (source === 'partner_referral') {\n  buyingIntent = 'Medium Intent';\n  intentReason = 'Partner referral indicates meaningful interest';\n} else if (source === 'website') {\n  buyingIntent = 'Medium Intent';\n  intentReason = 'Website lead shows inbound interest';\n} else if (source === 'outbound') {\n  buyingIntent = 'Low Intent';\n  intentReason = 'Outbound source has no explicit inbound buying signal';\n}\n\nreturn {\n  json: {\n    ...lead,\n    icp_fit: icpFit,\n    icp_reason: icpReason,\n    buying_intent: buyingIntent,\n    buying_intent_reason: intentReason\n  }\n};"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -282,7 +282,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const lead = $json;\n\nlet qualificationState = 'Needs Review';\nlet qualificationReason = 'Lead requires manual review';\n\nif (lead.icp_fit === 'Strong Fit' && lead.buying_intent === 'High Intent') {\n  qualificationState = 'Qualified';\n  qualificationReason = 'Strong ICP fit with high buying intent';\n} else if (\n  (lead.icp_fit === 'Strong Fit' || lead.icp_fit === 'Moderate Fit') &&\n  (lead.buying_intent === 'Low Intent' || lead.buying_intent === 'Medium Intent')\n) {\n  qualificationState = 'Nurture';\n  qualificationReason = 'Plausible ICP fit but buying intent is below qualification threshold';\n} else if (lead.icp_fit === 'Weak Fit') {\n  qualificationState = 'Disqualified';\n  qualificationReason = 'Lead does not meet current ICP criteria';\n}\n\nreturn {\n  json: {\n    ...lead,\n    qualification_state: qualificationState,\n    qualification_reason: qualificationReason\n  }\n};"
+        "jsCode": "const lead = $json;\n\nlet qualificationState = 'Needs Review';\nlet qualificationReason = 'Lead requires manual review';\n\nif ((lead.icp_fit === 'Strong Fit' || lead.icp_fit === 'Moderate Fit') && lead.buying_intent === 'High Intent') {\n  qualificationState = 'Qualified';\n  qualificationReason = 'Eligible ICP fit with high buying intent';\n} else if (\n  (lead.icp_fit === 'Strong Fit' || lead.icp_fit === 'Moderate Fit') &&\n  (lead.buying_intent === 'Low Intent' || lead.buying_intent === 'Medium Intent')\n) {\n  qualificationState = 'Nurture';\n  qualificationReason = 'Plausible ICP fit but buying intent is below qualification threshold';\n} else if ((lead.icp_fit === 'Weak Fit' || lead.icp_fit === 'Disqualified')) {\n  qualificationState = 'Disqualified';\n  qualificationReason = 'Lead does not meet current ICP criteria';\n}\n\nreturn {\n  json: {\n    ...lead,\n    qualification_state: qualificationState,\n    qualification_reason: qualificationReason\n  }\n};"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -330,7 +330,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "UPDATE public.lead_processing_attempts\nSET\n    processing_status = 'completed',\n    qualification_state = $2,\n    failure_type = NULL,\n    failure_reason = $3,\n    completed_at = NOW()\nWHERE id = $1\nRETURNING\n    id,\n    intake_id,\n    processing_status,\n    qualification_state,\n    failure_reason,\n    completed_at;",
+        "query": "UPDATE public.lead_processing_attempts\nSET\n    processing_status = CASE WHEN $2 = 'Needs Review' THEN 'review_required' ELSE 'completed' END,\n    qualification_state = $2,\n    failure_type = NULL,\n    failure_reason = NULL,\n    qualification_reason = $3,\n    completed_at = NOW()\nWHERE id = $1\nRETURNING\n    id,\n    intake_id,\n    processing_status,\n    qualification_state,\n    failure_reason,\n    completed_at;",
         "options": {
           "queryReplacement": "={{ [   $json.processing_attempt_id,   $('Determine Qualification State').item.json.qualification_state,   $('Determine Qualification State').item.json.qualification_reason ] }}"
         }
@@ -379,9 +379,9 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "WITH updated AS (\n    UPDATE public.lead_processing_attempts\n    SET\n        qualification_state = $2,\n        routing_target = $3,\n        sla_status = $4\n    WHERE id = $1\n    RETURNING *\n)\nSELECT\n    u.id AS processing_attempt_id,\n    u.intake_id,\n    u.attempt_number,\n    u.processing_status,\n    u.qualification_state,\n    u.routing_target,\n    u.sla_status,\n\n    lie.external_lead_id,\n    lie.source,\n    lie.first_name,\n    lie.last_name,\n    lie.email,\n    lie.company_name,\n    lie.country,\n    lie.employee_count,\n    lie.raw_payload\n\nFROM updated u\nJOIN public.lead_intake_events lie\n    ON lie.intake_id = u.intake_id;",
+        "query": "WITH updated AS (\n    UPDATE public.lead_processing_attempts\n    SET\n        qualification_state = $2,\n        routing_target = $3,\n        sla_status = $4,\n        qualification_reason = $5,\n        routing_reason = $6,\n        sla_started_at = $7::timestamptz,\n        sla_due_at = $8::timestamptz\n    WHERE id = $1\n    RETURNING *\n)\nSELECT\n    u.id AS processing_attempt_id,\n    u.intake_id,\n    u.attempt_number,\n    u.processing_status,\n    u.qualification_state,\n    u.routing_target,\n    u.sla_status,\n    u.sla_started_at,\n    u.sla_due_at,\n\n    lie.external_lead_id,\n    lie.source,\n    lie.first_name,\n    lie.last_name,\n    lie.email,\n    lie.company_name,\n    lie.country,\n    lie.employee_count,\n    lie.raw_payload\n\nFROM updated u\nJOIN public.lead_intake_events lie\n    ON lie.intake_id = u.intake_id;",
         "options": {
-          "queryReplacement": "={{ [   $json.processing_attempt_id,   $json.qualification_state,   $json.routing_target,   $json.sla_status ] }}"
+          "queryReplacement": "={{ [$json.processing_attempt_id,$json.qualification_state,$json.routing_target,$json.sla_status,$json.qualification_reason,$json.routing_reason,$json.sla_started_at,$json.sla_due_at] }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -430,7 +430,8 @@
           "id": "CEi3NXmKYhgQtTjV",
           "name": "Unnamed credential"
         }
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -440,7 +441,7 @@
           "parameters": [
             {
               "name": "q",
-              "value": "={{\n  \"SELECT Id, FirstName, LastName, Email, Company, External_Lead_ID__c \" +\n  \"FROM Lead \" +\n  \"WHERE External_Lead_ID__c = '\" +\n  $('Persist Qualification & Routing').item.json.external_lead_id +\n  \"'\"\n}}"
+              "value": "={{ \"SELECT Id, FirstName, LastName, Email, Company, External_Lead_ID__c, SLA_Status__c, SLA_Started_At__c, SLA_Due_At__c FROM Lead WHERE External_Lead_ID__c = '\" + $('Persist Qualification & Routing').item.json.external_lead_id.replace(/\\\\/g, '\\\\\\\\').replace(/'/g, \"\\\\'\") + \"' LIMIT 2\" }}"
             }
           ]
         },
@@ -528,7 +529,8 @@
         640
       ],
       "id": "f75cf424-4bc4-4539-84bd-ed16643f9765",
-      "name": "Create Salesforce Lead"
+      "name": "Create Salesforce Lead",
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -556,9 +558,9 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "UPDATE public.lead_processing_attempts\nSET\n    salesforce_lead_id = $2\nWHERE id = $1\nRETURNING\n    id,\n    intake_id,\n    salesforce_lead_id,\n    processing_status,\n    qualification_state,\n    routing_target,\n    sla_status;",
+        "query": "UPDATE public.lead_processing_attempts\nSET\n    salesforce_lead_id = $2,\n    sla_status = CASE WHEN $3::text IS NOT NULL AND $3 <> 'Not Started' THEN $3 ELSE sla_status END,\n    sla_started_at = CASE WHEN $3::text IS NOT NULL AND $3 <> 'Not Started' THEN $4::timestamptz ELSE sla_started_at END,\n    sla_due_at = CASE WHEN $3::text IS NOT NULL AND $3 <> 'Not Started' THEN $5::timestamptz ELSE sla_due_at END\nWHERE id = $1\nRETURNING\n    id,\n    intake_id,\n    salesforce_lead_id,\n    processing_status,\n    qualification_state,\n    routing_target,\n    sla_status;",
         "options": {
-          "queryReplacement": "={{ [   $('Persist Qualification & Routing').item.json.processing_attempt_id,   $('Lookup Lead in Salesforce API').item.json.records[0].Id ] }}"
+          "queryReplacement": "={{ [$('Persist Qualification & Routing').item.json.processing_attempt_id, $('Lookup Lead in Salesforce API').item.json.records[0].Id, $('Lookup Lead in Salesforce API').item.json.records[0].SLA_Status__c ?? null, $('Lookup Lead in Salesforce API').item.json.records[0].SLA_Started_At__c ?? null, $('Lookup Lead in Salesforce API').item.json.records[0].SLA_Due_At__c ?? null] }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -595,7 +597,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({\n  Data_Readiness__c: 'Ready',\n  ICP_Fit__c: $('Evaluate ICP Fit & Buying Intent').item.json.icp_fit,\n  Buying_Intent__c: $('Evaluate ICP Fit & Buying Intent').item.json.buying_intent,\n  Qualification_State__c: $('Determine Qualification State').item.json.qualification_state,\n  Qualification_Reason__c: $('Determine Qualification State').item.json.qualification_reason,\n  Routing_Target__c: $('Determine Routing Target').item.json.routing_target,\n  SLA_Status__c: 'Active',\n  SLA_Started_At__c: $('Calculate SLA').item.json.sla_started_at,\n  SLA_Due_At__c: $('Calculate SLA').item.json.sla_due_at\n}) }}",
+        "jsonBody": "={{ JSON.stringify({\n  Data_Readiness__c: 'Ready',\n  ICP_Fit__c: $('Evaluate ICP Fit & Buying Intent').item.json.icp_fit,\n  Buying_Intent__c: $('Evaluate ICP Fit & Buying Intent').item.json.buying_intent,\n  Qualification_State__c: $('Determine Qualification State').item.json.qualification_state,\n  Qualification_Reason__c: $('Determine Qualification State').item.json.qualification_reason,\n  Routing_Target__c: $('Determine Routing Target').item.json.routing_target,\n  ...($('Lookup Lead in Salesforce API').item.json.totalSize === 1 && $('Lookup Lead in Salesforce API').item.json.records[0].SLA_Status__c && $('Lookup Lead in Salesforce API').item.json.records[0].SLA_Status__c !== 'Not Started' ? {} : { SLA_Status__c: 'Active', SLA_Started_At__c: $('Calculate SLA').item.json.sla_started_at, SLA_Due_At__c: $('Calculate SLA').item.json.sla_due_at })\n}) }}",
         "options": {}
       },
       "type": "n8n-nodes-base.httpRequest",
@@ -605,7 +607,8 @@
         544
       ],
       "id": "63ac7a42-ba7a-4cf7-9e5d-a18f7d1c392e",
-      "name": "Update Resolved Salesforce Lead"
+      "name": "Update Resolved Salesforce Lead",
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -633,9 +636,9 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "UPDATE public.lead_processing_attempts\nSET\n    processing_status = 'failed',\n    failure_type = 'salesforce_lookup_error',\n    failure_reason = $2,\n    completed_at = NOW()\nWHERE id = $1\nRETURNING\n    id,\n    intake_id,\n    processing_status,\n    failure_type,\n    failure_reason,\n    completed_at;",
+        "query": "UPDATE public.lead_processing_attempts\nSET\n    processing_status = 'failed',\n    failure_type = $3,\n    failure_reason = $2,\n    completed_at = NOW()\nWHERE id = $1\nRETURNING\n    id,\n    intake_id,\n    processing_status,\n    failure_type,\n    failure_reason,\n    completed_at;",
         "options": {
-          "queryReplacement": "={{ [   $('Persist Qualification & Routing').item.json.processing_attempt_id,   $json.error?.message || $json.message || 'Salesforce lookup failed' ] }}"
+          "queryReplacement": "={{ [$('Persist Qualification & Routing').item.json.processing_attempt_id, 'Salesforce operation failed or returned an uncertain outcome; inspect protected execution logs and reconcile before retry.', 'salesforce_lookup_error'] }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -646,6 +649,146 @@
       ],
       "id": "3b62e9d1-4e49-4d49-b8b2-f913f7dbe483",
       "name": "Record Salesforce Lookup Failure",
+      "credentials": {
+        "postgres": {
+          "id": "XAPRv6pgxKSQTjq6",
+          "name": "P2 Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "ed3e2ef8-9d81-4239-8a8b-1e4ff63cf508",
+              "leftValue": "={{ ['NA SMB','NA Mid-Market','EMEA SMB','EMEA Mid-Market','Partner Motion'].includes($json.routing_target) ? 'Qualified' : 'Review' }}",
+              "rightValue": "Qualified",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        352,
+        544
+      ],
+      "id": "0752aafc-f045-427b-8361-b7ea3c3302ea",
+      "name": "Automatic Routing Allowed?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE public.lead_processing_attempts SET processing_status = 'review_required', qualification_state = $2, qualification_reason = $3, routing_target = $4, routing_reason = $5, sla_status = 'Not Started', completed_at = NOW() WHERE id = $1 RETURNING id, intake_id, processing_status, routing_target;",
+        "options": {
+          "queryReplacement": "={{ [$json.processing_attempt_id,$json.qualification_state,$json.qualification_reason,$json.routing_target,$json.routing_reason] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        480,
+        352
+      ],
+      "id": "bc9e6d03-2970-4dd1-9c3d-9fbe1d8a0864",
+      "name": "Record Routing Review",
+      "credentials": {
+        "postgres": {
+          "id": "XAPRv6pgxKSQTjq6",
+          "name": "P2 Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "id": "f25c09ef-871a-467e-a8da-34f0e2e8de7a",
+      "name": "Validate Salesforce Lookup",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1248,
+        544
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "jsCode": "const r = $json;\nif (!Number.isInteger(r.totalSize) || !Array.isArray(r.records) || r.done !== true || r.totalSize !== r.records.length || r.totalSize > 1 || r.records.some(x => !x.Id)) {\n  throw new Error('Salesforce lookup incomplete or ambiguous');\n}\nreturn {json:r};"
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE public.lead_processing_attempts\nSET\n    processing_status = 'failed',\n    failure_type = $3,\n    failure_reason = $2,\n    completed_at = NOW()\nWHERE id = $1\nRETURNING\n    id,\n    intake_id,\n    processing_status,\n    failure_type,\n    failure_reason,\n    completed_at;",
+        "options": {
+          "queryReplacement": "={{ [$('Persist Qualification & Routing').item.json.processing_attempt_id, 'Salesforce operation failed or returned an uncertain outcome; inspect protected execution logs and reconcile before retry.', 'salesforce_auth_error'] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        912,
+        784
+      ],
+      "id": "7202479a-7b6e-4892-b33b-c039ff67e899",
+      "name": "Record Salesforce Auth Failure",
+      "credentials": {
+        "postgres": {
+          "id": "XAPRv6pgxKSQTjq6",
+          "name": "P2 Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE public.lead_processing_attempts\nSET\n    processing_status = 'failed',\n    failure_type = $3,\n    failure_reason = $2,\n    completed_at = NOW()\nWHERE id = $1\nRETURNING\n    id,\n    intake_id,\n    processing_status,\n    failure_type,\n    failure_reason,\n    completed_at;",
+        "options": {
+          "queryReplacement": "={{ [$('Persist Qualification & Routing').item.json.processing_attempt_id, 'Salesforce operation failed or returned an uncertain outcome; inspect protected execution logs and reconcile before retry.', 'salesforce_create_outcome_uncertain'] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        1584,
+        880
+      ],
+      "id": "dc8a2320-d38e-462e-9ea1-a7ee10fb5174",
+      "name": "Record Salesforce Create Failure",
+      "credentials": {
+        "postgres": {
+          "id": "XAPRv6pgxKSQTjq6",
+          "name": "P2 Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE public.lead_processing_attempts\nSET\n    processing_status = 'failed',\n    failure_type = $3,\n    failure_reason = $2,\n    completed_at = NOW()\nWHERE id = $1\nRETURNING\n    id,\n    intake_id,\n    processing_status,\n    failure_type,\n    failure_reason,\n    completed_at;",
+        "options": {
+          "queryReplacement": "={{ [$('Persist Qualification & Routing').item.json.processing_attempt_id, 'Salesforce operation failed or returned an uncertain outcome; inspect protected execution logs and reconcile before retry.', 'salesforce_update_outcome_uncertain'] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        2016,
+        784
+      ],
+      "id": "da0a278a-17c5-4765-a2a8-07e88be33142",
+      "name": "Record Salesforce Update Failure",
       "credentials": {
         "postgres": {
           "id": "XAPRv6pgxKSQTjq6",
@@ -813,7 +956,7 @@
       "main": [
         [
           {
-            "node": "Calculate SLA",
+            "node": "Automatic Routing Allowed?",
             "type": "main",
             "index": 0
           }
@@ -850,6 +993,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Record Salesforce Auth Failure",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -857,7 +1007,7 @@
       "main": [
         [
           {
-            "node": "Existing Salesforce Lead?",
+            "node": "Validate Salesforce Lookup",
             "type": "main",
             "index": 0
           }
@@ -897,6 +1047,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Record Salesforce Create Failure",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -927,6 +1084,49 @@
         [
           {
             "node": "Complete Processing Attempt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record Salesforce Update Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Automatic Routing Allowed?": {
+      "main": [
+        [
+          {
+            "node": "Calculate SLA",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record Routing Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Salesforce Lookup": {
+      "main": [
+        [
+          {
+            "node": "Existing Salesforce Lead?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record Salesforce Lookup Failure",
             "type": "main",
             "index": 0
           }
