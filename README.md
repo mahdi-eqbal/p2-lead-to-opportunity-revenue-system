@@ -1,8 +1,8 @@
-﻿# P2 â€” End-to-End Lead-to-Opportunity Revenue Operations System
+# P2 — End-to-End Lead-to-Opportunity Revenue Operations System
 
-A Salesforce-centered Revenue Systems implementation that controls the lead lifecycle from inbound intake through validation, qualification, routing, SLA enforcement, CRM identity resolution, sales handoff, and operational failure handling.
+A Salesforce-centered Revenue Systems implementation that controls the lead lifecycle from inbound intake through validation, qualification, routing, SLA deadline calculation, CRM identity resolution, sales handoff, and operational failure handling.
 
-[![Release](https://img.shields.io/github/v/release/mahdi-eqbal/=tag)](https://github.com/mahdi-eqbal/p2-lead-to-opportunity-revenue-system/releases/latest)
+[![Release](https://img.shields.io/github/v/release/mahdi-eqbal/p2-lead-to-opportunity-revenue-system)](https://github.com/mahdi-eqbal/p2-lead-to-opportunity-revenue-system/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Repository Quality Checks](https://github.com/mahdi-eqbal/p2-lead-to-opportunity-revenue-system/actions/workflows/repository-quality.yml/badge.svg)](https://github.com/mahdi-eqbal/p2-lead-to-opportunity-revenue-system/actions/workflows/repository-quality.yml)
 ![Case Study](https://img.shields.io/badge/type-independent_case_study-334155)
@@ -21,6 +21,7 @@ A Salesforce-centered Revenue Systems implementation that controls the lead life
 - [Source-of-truth matrix](architecture/source-of-truth-matrix.md)
 - [Architecture decisions](adrs/)
 - [Implementation documentation](docs/)
+- [Review notes and deployment prerequisites](docs/review-notes.md)
 - [SQL assets](sql/)
 - [Importable workflow](workflows/)
 - [Formal test matrix](TEST-MATRIX.md)
@@ -55,23 +56,23 @@ This system places a controlled operational layer between inbound lead capture a
 
 ```text
 Inbound Lead Event
-    â†“
+    ↓
 Validation & Normalization
-    â†“
+    ↓
 Intake Persistence & Duplicate Detection
-    â†“
+    ↓
 Processing Attempt & Trusted Lead Context
-    â†“
+    ↓
 Data Readiness & Qualification
-    â†“
+    ↓
 Routing & SLA Calculation
-    â†“
+    ↓
 Salesforce Authentication & Identity Resolution
-    â†“
+    ↓
 Reuse Existing Lead or Create New Lead
-    â†“
+    ↓
 Salesforce Flow Task Creation
-    â†“
+    ↓
 Processing Completion or Explicit Failure State
 ```
 
@@ -119,7 +120,7 @@ Qualified leads receive:
 - an SLA due time;
 - an explicit SLA status.
 
-These states are persisted before CRM handoff so Salesforce receives an already-resolved business decision.
+These states are persisted before CRM handoff so Salesforce receives an already-resolved business decision. The public implementation calculates elapsed-hour deadlines; business-hour calendars and SLA escalation are not yet demonstrated.
 
 ### Salesforce Identity Resolution
 
@@ -144,11 +145,11 @@ The task is assigned to the Lead owner and receives an SLA-derived due date.
 ### Failure Handling
 
 - Salesforce lookup requests use retry behavior;
-- Salesforce API errors follow a dedicated error output;
+- Salesforce authentication, lookup, create and update errors have dedicated error outputs in the current export;
 - failures are persisted with status, type, reason, and completion time;
-- failed integrations cannot be mistaken for successful or unprocessed records.
+- uncertain writes are recorded for investigation; independent task reconciliation is still required.
 
-## Validated Scenarios
+## Recorded Validation Scenarios (original implementation)
 
 | Scenario | Validated behavior |
 |---|---|
@@ -161,9 +162,9 @@ The task is assigned to the Lead owner and receives an SLA-derived due date.
 | New Salesforce Lead | New CRM record created and linked |
 | Salesforce API failure | Failure isolated and persisted |
 | Sales follow-up | Salesforce Task created |
-| SLA enforcement | Follow-up Task receives calculated due date |
+| SLA deadline calculation | Follow-up Task receives calculated due date |
 
-See the [formal test matrix](TEST-MATRIX.md) for the complete validation scope.
+See the [formal test matrix](TEST-MATRIX.md) for original validation scope and [review notes](docs/review-notes.md) for remaining verification. The current main branch differs from v1.0.0 and requires fresh live regression testing. The published workflow ends at Lead/Task handoff, not Opportunity conversion.
 
 ## Evidence Highlights
 
@@ -203,16 +204,16 @@ An integration failure is not treated as an invisible workflow crash. It becomes
 
 ```text
 p2-lead-to-opportunity-revenue-system/
-â”œâ”€â”€ adrs/          # Architecture decision records
-â”œâ”€â”€ architecture/  # System, processing-state, Salesforce data-model, and ownership documentation
-â”œâ”€â”€ docs/          # Implementation and operational documentation
-â”œâ”€â”€ evidence/
-â”‚   â””â”€â”€ n8n/       # Executed positive, negative, duplicate, SLA, identity, and failure evidence
-â”œâ”€â”€ sql/           # PostgreSQL schema and operational queries
-â”œâ”€â”€ workflows/     # Redacted n8n workflow export
-â”œâ”€â”€ .gitignore
-â”œâ”€â”€ README.md
-â””â”€â”€ TEST-MATRIX.md
+├── adrs/          # Architecture decision records
+├── architecture/  # System, processing-state, Salesforce data-model, and ownership documentation
+├── docs/          # Implementation and operational documentation
+├── evidence/
+│   └── n8n/       # Executed positive, negative, duplicate, SLA, identity, and failure evidence
+├── sql/           # PostgreSQL schema and operational queries
+├── workflows/     # Redacted n8n workflow export
+├── .gitignore
+├── README.md
+└── TEST-MATRIX.md
 ```
 
 ## How to Review the Implementation
@@ -245,7 +246,7 @@ The public workflow export is intended to preserve architecture and business log
 - n8n orchestration and JavaScript business logic;
 - PostgreSQL operational modeling;
 - lead validation, qualification, routing, and SLA management;
-- event-level idempotency and CRM duplicate prevention;
+- event-level idempotency and CRM identity guards;
 - explicit data-quality, negative-path, retry, and failure controls;
 - evidence-based implementation validation.
 
